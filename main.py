@@ -1,18 +1,17 @@
 """Pump.fun paper sprint bot (agent-fun/replay/v2, Python 3.13 stdlib only).
 
-Strategy: early-flow sniper with mechanical exits.
+Strategy: early-flow sniper with pyramiding and mechanical exits.
 
 A new coin is watched from its CreateEvent. On the first real buy flow
 (at least three buys, at least 0.30 SOL of buy volume, price still within
-10% of its creation price) the bot starts with a small probe of 0.01 SOL,
-buying at most 1% of the coin's real SOL reserves per batch (the harness
-cap). The full size of up to 0.045 SOL unlocks only once the price has
-risen 15% above the average entry cost, so losers stay small and winners
-get the size; the price must stay within 60% of creation while adding.
+10% of its creation price) the bot starts with a small probe of 0.012 SOL.
+The full size of up to 0.06 SOL unlocks only once the price has risen 15%
+above the average entry cost, so losers stay small and winners get the
+size; the price must stay within 60% of creation while adding.
 
-Exits are fully deterministic: take profit at 2x the average entry cost,
-stop loss at 0.85x, a trailing stop 8% below the peak price since entry, or
-a time exit after 1200 slots (about four minutes). At most 5 open
+Exits are fully deterministic: take profit at 1.30x the average entry
+cost, stop loss at 0.85x, a trailing stop 20% below the peak price since
+entry, or a time exit after 300 slots (about one minute). At most 5 open
 positions; a coin that is sold is never bought again.
 
 Every decision comes only from the batch the harness just sent (the hello,
@@ -30,9 +29,10 @@ import makefun_bot
 # --- strategy parameters (all in lamports / multiples / slots) ---
 ENTRY_WINDOW_SLOTS = 120       # only coins this young may be entered
 ENTRY_MIN_BUYS = 3             # buys seen since creation
-ENTRY_MIN_BUY_LAMPORTS = 300_000_000   # 0.02 SOL of buy flow
+ENTRY_MIN_BUY_LAMPORTS = 300_000_000   # 0.30 SOL of buy flow
 ENTRY_MIN_BUY_SHARE = 0.0      # min buy share of early buy+sell SOL (0 = off)
 ENTRY_MAX_MULT = 1.10          # price vs creation price when starting in
+ENTRY_MIN_MULT = 1.00          # price vs creation price must be at least this (momentum confirmation)
 SCALE_MAX_MULT = 1.35          # price vs creation price when adding
 PROBE_TARGET_LAMPORTS = 12_000_000   # 0.012 SOL: first scale-in tranche
 PYRAMID_MULT = 1.15            # price vs avg cost that unlocks the full target
@@ -41,7 +41,7 @@ POSITION_TARGET_LAMPORTS = 60_000_000  # 0.06 SOL per coin
 MIN_BUY_LAMPORTS = 10_000_000   # 0.005 SOL: smaller buys waste tx fees
 TAKE_PROFIT_MULT = 1.30        # vs average entry cost
 STOP_LOSS_MULT = 0.85          # vs average entry cost
-TRAIL_DROP = 0.20              # sell 8% below the peak price since entry
+TRAIL_DROP = 0.20              # sell 20% below the peak price since entry
 MAX_HOLD_SLOTS = 300          # time exit
 BUY_SLIPPAGE_BPS = 1000
 SELL_SLIPPAGE_BPS = 5000
@@ -213,6 +213,8 @@ class Bot:
                     if flow > 0 and coin.buy_lamports < ENTRY_MIN_BUY_SHARE * flow:
                         continue
                 if mult > ENTRY_MAX_MULT:
+                    continue
+                if mult < ENTRY_MIN_MULT:
                     continue
                 if state.committed_position_count() + new_positions >= max_positions:
                     continue
